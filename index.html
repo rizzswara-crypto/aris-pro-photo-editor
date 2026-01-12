@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Aris Pro Photo Editor – FULL PRO FIX</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#000">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Aris Pro Editor">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<style>
+body{margin:0;font-family:Segoe UI;background:#000;color:#fff}
+header{padding:14px;text-align:center;font-weight:bold;
+background:linear-gradient(45deg,#d4af37,#8d6e3f)}
+.canvas-wrap{height:55vh;display:flex;justify-content:center;align-items:center;background:#111}
+canvas{max-width:100%;max-height:100%;border-radius:10px}
+.thumb-wrap{display:flex;overflow-x:auto;gap:6px;padding:6px;background:#111}
+.thumb{width:70px;height:70px;object-fit:cover;border-radius:6px;border:2px solid transparent;cursor:pointer}
+.thumb.active{border-color:#d4af37}
+.panel{padding:12px}
+button,select,input{width:100%;padding:12px;margin-bottom:8px;border:none;border-radius:8px}
+button{background:#d4af37;color:#000;font-weight:bold}
+select,input{background:#222;color:#fff}
+label{font-size:12px;color:#bbb}
+.upload{background:#333;padding:12px;margin:10px;text-align:center;border-radius:8px}
+input[type=file]{display:none}
+footer{text-align:center;font-size:11px;color:#777;padding:6px}
+hr{border:0;border-top:1px solid #333}
+</style>
+</head>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js");
+  });
+}
+</script>
+
+<body>
+
+<header>📸 Aris Pro Photo Editor – FULL PRO FIX</header>
+
+<label class="upload">
+Pilih Banyak Foto
+<input type="file" id="fileInput" accept="image/*" multiple>
+</label>
+
+<div class="canvas-wrap">
+<canvas id="canvas"></canvas>
+</div>
+
+<div class="thumb-wrap" id="thumbs"></div>
+
+<div class="panel">
+
+<select id="preset">
+<option value="">🎨 Preset (Semua Foto)</option>
+<option value="wedding">Wedding Soft</option>
+<option value="portrait">Portrait Natural</option>
+<option value="cinematic">Cinematic Warm</option>
+<option value="studio">Studio Clean</option>
+</select>
+
+<label class="upload">
+📂 Import Preset Lightroom (.XMP)
+<input type="file" id="xmpInput" accept=".xmp">
+</label>
+
+<label>Brightness</label><input type="range" id="b" min="80" max="140">
+<label>Contrast</label><input type="range" id="c" min="80" max="140">
+<label>Saturation</label><input type="range" id="sat" min="80" max="140">
+<label>Warmth</label><input type="range" id="w" min="0" max="15">
+<label>Smooth</label><input type="range" id="blur" min="0" max="2" step="0.1">
+
+<hr>
+
+<label>Resolusi Export</label>
+<select id="exportSize">
+<option value="original">Original</option>
+<option value="album">Album 3000px</option>
+<option value="ig">Instagram 1080px</option>
+<option value="small">Small 1600px</option>
+</select>
+
+<label>Kualitas Manual</label>
+<select id="exportQuality">
+<option value="1">HQ</option>
+<option value="0.9">Tinggi</option>
+<option value="0.8">Sedang</option>
+<option value="0.7">Kecil</option>
+<option value="0.6">Sangat Kecil</option>
+</select>
+
+<label>🎯 Target Ukuran File</label>
+<select id="targetSize">
+<option value="">Tidak dibatasi</option>
+<option value="1">≈ 1 MB</option>
+<option value="2">≈ 2 MB</option>
+<option value="3">≈ 3 MB</option>
+<option value="auto">＜ 1 MB (Auto)</option>
+</select>
+
+<button onclick="exportBatch()">📤 Export Semua</button>
+
+</div>
+
+<footer>Tap & tahan foto = Before | Lepas = After</footer>
+
+<script>
+const canvas=canvasEl=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const thumbs=document.getElementById("thumbs");
+
+let photos=[],active=0,showBefore=false;
+
+/* ===== LOAD (INDEX DIKUNCI) ===== */
+fileInput.onchange=e=>{
+  const files=[...e.target.files];
+  photos=new Array(files.length);
+  thumbs.innerHTML="";
+  files.forEach((f,i)=>{
+    const img=new Image();
+    img.onload=()=>{
+      photos[i]={img,s:{b:100,c:100,s:100,w:0,blur:0}};
+      addThumb(img,i);
+      if(i===0)setActive(0);
+    };
+    img.src=URL.createObjectURL(f);
+  });
+};
+
+function addThumb(img,i){
+  const t=document.createElement("img");
+  t.src=img.src;
+  t.className="thumb";
+  t.onclick=()=>setActive(i);
+  thumbs.appendChild(t);
+}
+
+function setActive(i){
+  if(!photos[i])return;
+  active=i;
+  [...thumbs.children].forEach((t,idx)=>t.classList.toggle("active",idx===i));
+  const img=photos[i].img;
+  const sc=Math.min(1200/img.width,1200/img.height,1);
+  canvas.width=img.width*sc;
+  canvas.height=img.height*sc;
+  sync(); render();
+}
+
+/* ===== SLIDER ===== */
+["b","c","sat","w","blur"].forEach(id=>{
+  document.getElementById(id).oninput=e=>{
+    photos[active].s[id==="sat"?"s":id]=+e.target.value;
+    render();
+  };
+});
+
+function sync(){
+  const s=photos[active].s;
+  b.value=s.b;c.value=s.c;sat.value=s.s;w.value=s.w;blur.value=s.blur;
+}
+
+/* ===== PRESET ===== */
+preset.onchange=()=>{
+  const m={
+    wedding:{b:110,c:105,s:108,w:6,blur:1},
+    portrait:{b:105,c:100,s:102,w:2,blur:1},
+    cinematic:{b:95,c:120,s:105,w:10,blur:0},
+    studio:{b:100,c:115,s:100,w:0,blur:0}
+  }[preset.value];
+  if(!m)return;
+  photos.forEach(p=>Object.assign(p.s,m));
+  sync();render();
+};
+
+/* ===== XMP ===== */
+xmpInput.onchange=e=>{
+  const r=new FileReader();
+  r.onload=()=>{
+    const x=r.result;
+    const g=k=>(x.match(new RegExp(k+'="([^"]+)"'))||[])[1]*1||0;
+    const m={
+      b:100+g("Exposure2012")*8,
+      c:100+g("Contrast2012")*0.8,
+      s:100+g("Saturation")+g("Vibrance")*0.6,
+      w:Math.max(0,(g("Temperature")-5000)/500),
+      blur:g("Clarity2012")<0?1:0
+    };
+    photos.forEach(p=>Object.assign(p.s,m));
+    sync();render();
+    alert("Preset Lightroom diterapkan");
+  };
+  r.readAsText(e.target.files[0]);
+};
+
+/* ===== BEFORE / AFTER ===== */
+canvas.onpointerdown=()=>{showBefore=true;render();}
+canvas.onpointerup=()=>{showBefore=false;render();}
+canvas.onpointerleave=()=>{showBefore=false;render();}
+
+/* ===== RENDER ===== */
+function render(){
+  if(!photos[active])return;
+  const {img,s}=photos[active];
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.filter=showBefore?"none":
+  `brightness(${s.b}%) contrast(${s.c}%) saturate(${s.s}%) sepia(${s.w}%) blur(${s.blur}px)`;
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+}
+
+/* ===== EXPORT ===== */
+async function exportBatch(){
+  const size=exportSize.value;
+  const q0=parseFloat(exportQuality.value);
+  const target=targetSize.value;
+
+  for(let i=0;i<photos.length;i++){
+    const {img,s}=photos[i];
+    let max=img.width;
+    if(size==="album")max=3000;
+    if(size==="ig")max=1080;
+    if(size==="small")max=1600;
+    const sc=Math.min(max/img.width,1);
+    const c=document.createElement("canvas");
+    c.width=img.width*sc;c.height=img.height*sc;
+    const x=c.getContext("2d");
+    x.filter=`brightness(${s.b}%) contrast(${s.c}%) saturate(${s.s}%) sepia(${s.w}%) blur(${s.blur}px)`;
+    x.drawImage(img,0,0,c.width,c.height);
+
+    let q=q0,blob;
+    const limit=target==="auto"?1e6:(target?target*1e6:null);
+    for(let t=0;t<6;t++){
+      blob=await new Promise(r=>c.toBlob(r,"image/jpeg",q));
+      if(!limit||blob.size<=limit)break;
+      q-=0.08;
+    }
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);
+    a.download=`aris-pro-${i+1}.jpg`;
+    a.click();
+    await new Promise(r=>setTimeout(r,120));
+  }
+  alert("Export selesai");
+}
+</script>
+
+</body>
+</html>
